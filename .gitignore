@@ -1,0 +1,32 @@
+# Dependencies & build outputs
+node_modules/
+dist/
+src-tauri/target/
+src-tauri/gen/schemas/
+*.tsbuildinfo
+
+# Local OAuth credentials, API keys & env files
+api.json
+google_oauth_client.json
+*client_secret*.json
+.env
+.env.*
+!.env.example
+
+# Databases, backups & logs
+*.db
+*.db-*
+*.sqlite
+*.sqlite3
+*.bak
+*.log
+
+# Compiled binaries / installers
+*.exe
+*.msi
+
+# OS / Editor
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/

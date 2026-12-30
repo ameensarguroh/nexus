@@ -1,0 +1,54 @@
+:root {
+  /* Typography */
+  --font-sans: 'Inter', -apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Segoe UI', Roboto, sans-serif;
+  --font-display: 'Inter', -apple-system, BlinkMacSystemFont, 'SF Pro Display', 'Segoe UI', Roboto, sans-serif;
+
+  /* Surfaces & Glassmorphism */
+  --bg-canvas: #0c1118;
+  --bg-utility-strip: rgba(255, 255, 255, 0.08);
+  --bg-sidebar: rgba(0, 0, 0, 0.33);
+  --bg-sidebar-header: rgba(0, 0, 0, 0.61);
+  --bg-card: rgba(20, 27, 37, 0.88);
+  --bg-card-header: rgba(0, 0, 0, 0.61);
+  --bg-subcard: #222834;
+  --bg-weather-pill: rgba(217, 217, 217, 0.21);
+  --bg-note-body: #f1f1f1;
+  --bg-note-header: linear-gradient(180deg, #ffda66 0%, #ddaf21 100%);
+  --bg-avatar: linear-gradient(180deg, #a9bce1 0%, #7983be 100%);
+  --bg-pill-glass: linear-gradient(180deg, rgba(255, 255, 255, 0.12) 0%, rgba(153, 153, 153, 0.12) 100%);
+  --bg-composer: linear-gradient(180deg, #9da0ad 71.63%, #c9c9c9 100%);
+
+  /* Borders & Shadows */
+  --border-card: 1px solid rgba(255, 255, 255, 0.14);
+  --border-subcard-row: 0.5px solid rgba(255, 255, 255, 0.12);
+  --border-subcard-tile: 0.5px solid rgba(255, 255, 255, 0.4);
+  --border-weather: 1px solid rgba(255, 255, 255, 0.18);
+  --border-composer: 0.5px solid #000000;
+  --shadow-pill-glass: 0px 2px 20px rgba(0, 0, 0, 0.06), inset 0px 2px 3.6px rgba(255, 255, 255, 0.25);
+  --shadow-composer: inset 0px 1px 0px rgba(255, 255, 255, 0.32), inset 0px -1px 0px rgba(255, 255, 255, 0.39);
+
+  /* Text Colors */
+  --text-primary: #ffffff;
+  --text-secondary: rgba(255, 255, 255, 0.72);
+  --text-muted: rgba(255, 255, 255, 0.5);
+  --text-icon-muted: #999999;
+  --text-composer-placeholder: rgba(0, 0, 0, 0.35);
+  --text-composer-ink: #111318;
+  --text-note-ink: #1e2024;
+  --text-note-muted: #5a5f69;
+
+  /* Radii */
+  --radius-card: 25px;
+  --radius-tile: 20px;
+  --radius-row: 10px;
+  --radius-nav: 10px;
+  --radius-pill: 1000px;
+  --radius-composer: 41px;
+
+  /* Blurs */
+  --blur-utility: 13.6px;
+  --blur-card: 10.65px;
+  --blur-header: 5.3px;
+  --blur-subcard: 8.55px;
+  --blur-note: 6.1px;
+}
