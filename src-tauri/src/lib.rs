@@ -1,6 +1,8 @@
 mod ai;
 mod commands;
 mod db;
+pub mod finance;
+pub mod finance_bills;
 mod google;
 pub mod local_files;
 mod models;
@@ -138,6 +140,29 @@ pub fn run() {
             commands::list_local_file_audit_logs,
             commands::get_dashboard_briefing,
             commands::get_ai_usage_summary,
+            commands::get_finance_overview,
+            commands::list_finance_accounts,
+            commands::create_finance_account,
+            commands::update_finance_account,
+            commands::delete_finance_account,
+            commands::list_finance_transactions,
+            commands::create_finance_transaction,
+            commands::update_finance_transaction,
+            commands::delete_finance_transaction,
+            commands::list_finance_loans,
+            commands::create_finance_loan,
+            commands::record_finance_loan_repayment,
+            commands::delete_finance_loan,
+            commands::upsert_finance_budget,
+            commands::delete_finance_budget,
+            commands::get_bills_dashboard,
+            commands::create_recurring_rule,
+            commands::update_recurring_rule,
+            commands::delete_recurring_rule,
+            commands::mark_bill_paid,
+            commands::undo_bill_payment,
+            commands::refresh_fx_rate,
+            commands::update_fx_settings,
         ])
         .run(tauri::generate_context!())
         .expect("error while building tauri application");

@@ -648,6 +648,53 @@ async fn dispatch_drive_tool(
     }
 }
 
+fn build_recent_cross_chat_context(
+    conn: &rusqlite::Connection,
+    current_conv_id: &str,
+) -> Option<String> {
+    let mut stmt = conn
+        .prepare(
+            "SELECT m.role, m.content, COALESCE(c.title, 'Chat')
+             FROM ai_messages m
+             JOIN ai_conversations c ON c.id = m.conversation_id
+             WHERE m.conversation_id != ?1 AND m.role IN ('user', 'assistant')
+             ORDER BY m.created_at DESC
+             LIMIT 16",
+        )
+        .ok()?;
+    let rows: Vec<(String, String, String)> = stmt
+        .query_map(rusqlite::params![current_conv_id], |row| {
+            Ok((row.get(0)?, row.get(1)?, row.get(2)?))
+        })
+        .ok()?
+        .filter_map(Result::ok)
+        .collect();
+    if rows.is_empty() {
+        return None;
+    }
+    let mut lines = vec![
+        "[RECENT CONTEXT FROM USER'S OTHER CHATS — use this to remember facts like user's name, preferences, and ongoing work across conversations]".to_string(),
+    ];
+    let mut total_chars = 0usize;
+    for (role, content, title) in rows.into_iter().rev() {
+        let snippet: String = content.trim().chars().take(180).collect();
+        if snippet.is_empty() {
+            continue;
+        }
+        let line = format!("- [{title}] {role}: {snippet}");
+        total_chars += line.len();
+        if total_chars > 2000 {
+            break;
+        }
+        lines.push(line);
+    }
+    if lines.len() <= 1 {
+        None
+    } else {
+        Some(lines.join("\n"))
+    }
+}
+
 #[tauri::command]
 pub async fn send_ai_message(
     app: AppHandle,
@@ -935,16 +982,24 @@ pub async fn send_ai_message(
                 } else {
                     format!("{SYSTEM_PROMPT_PREAMBLE}\n\n{context_block}")
                 };
-                if resolved_mode != ResolvedMode::Quick {
-                    if let Some(profile_block) = build_user_profile_block(&conn)? {
+                if let Some(profile_block) = build_user_profile_block(&conn)? {
+                    system_content.push_str("\n\n");
+                    system_content.push_str(&profile_block);
+                }
+                if let Some(mem_block) =
+                    crate::ai::memory::build_relevant_memory_block(&conn, &effective_prompt)?
+                {
+                    system_content.push_str("\n\n");
+                    system_content.push_str(&mem_block);
+                }
+                if let Some(cross_chat) = build_recent_cross_chat_context(&conn, &conv.id) {
+                    system_content.push_str("\n\n");
+                    system_content.push_str(&cross_chat);
+                }
+                if crate::finance::is_finance_query(&effective_prompt) {
+                    if let Ok(fin_block) = crate::finance::build_ai_finance_context(&conn) {
                         system_content.push_str("\n\n");
-                        system_content.push_str(&profile_block);
-                    }
-                    if let Some(mem_block) =
-                        crate::ai::memory::build_relevant_memory_block(&conn, &effective_prompt)?
-                    {
-                        system_content.push_str("\n\n");
-                        system_content.push_str(&mem_block);
+                        system_content.push_str(&fin_block);
                     }
                 }
                 let mut msgs = vec![ChatMessage {
@@ -1005,17 +1060,25 @@ pub async fn send_ai_message(
                     format!("{SYSTEM_PROMPT_PREAMBLE}\n\n{context_block}")
                 }
             };
-            if !(resolved_mode == ResolvedMode::Quick && intent == AiIntent::GeneralConversation) {
-                if let Some(profile_block) = build_user_profile_block(&conn)? {
-                    system_content.push_str("\n\n");
-                    system_content.push_str(&profile_block);
-                }
+            if let Some(profile_block) = build_user_profile_block(&conn)? {
+                system_content.push_str("\n\n");
+                system_content.push_str(&profile_block);
             }
             if let Some(mem_block) =
                 crate::ai::memory::build_relevant_memory_block(&conn, &effective_prompt)?
             {
                 system_content.push_str("\n\n");
                 system_content.push_str(&mem_block);
+            }
+            if let Some(cross_chat) = build_recent_cross_chat_context(&conn, &conv.id) {
+                system_content.push_str("\n\n");
+                system_content.push_str(&cross_chat);
+            }
+            if crate::finance::is_finance_query(&effective_prompt) {
+                if let Ok(fin_block) = crate::finance::build_ai_finance_context(&conn) {
+                    system_content.push_str("\n\n");
+                    system_content.push_str(&fin_block);
+                }
             }
 
             let start_idx = history_for_model.len().saturating_sub(budget.history_limit);
@@ -2197,4 +2260,231 @@ pub fn import_memories_from_notes(
 ) -> Result<crate::ai::memory::ImportMemoriesResult, String> {
     let conn = db_state.0.lock().map_err(|e| e.to_string())?;
     crate::ai::memory::import_memories_from_notes(&conn)
+}
+
+// ============================================================================
+// FINANCE & PERSONAL CFO MODULE
+// ============================================================================
+
+#[tauri::command]
+pub fn get_finance_overview(
+    db_state: State<'_, DbState>,
+) -> Result<crate::finance::FinanceOverview, String> {
+    let conn = db_state.0.lock().map_err(|e| e.to_string())?;
+    crate::finance::get_finance_overview(&conn, chrono::Local::now())
+}
+
+#[tauri::command]
+pub fn list_finance_accounts(
+    db_state: State<'_, DbState>,
+) -> Result<Vec<crate::finance::FinanceAccount>, String> {
+    let conn = db_state.0.lock().map_err(|e| e.to_string())?;
+    crate::finance::list_accounts(&conn)
+}
+
+#[tauri::command]
+pub fn create_finance_account(
+    db_state: State<'_, DbState>,
+    input: crate::finance::CreateAccountInput,
+) -> Result<crate::finance::FinanceAccount, String> {
+    let conn = db_state.0.lock().map_err(|e| e.to_string())?;
+    crate::finance::create_account(&conn, input)
+}
+
+#[tauri::command]
+pub fn update_finance_account(
+    db_state: State<'_, DbState>,
+    input: crate::finance::UpdateAccountInput,
+) -> Result<crate::finance::FinanceAccount, String> {
+    let conn = db_state.0.lock().map_err(|e| e.to_string())?;
+    crate::finance::update_account(&conn, input)
+}
+
+#[tauri::command]
+pub fn delete_finance_account(
+    db_state: State<'_, DbState>,
+    id: String,
+) -> Result<(), String> {
+    let conn = db_state.0.lock().map_err(|e| e.to_string())?;
+    crate::finance::delete_account(&conn, &id)
+}
+
+#[tauri::command]
+pub fn list_finance_transactions(
+    db_state: State<'_, DbState>,
+    limit: Option<usize>,
+    currency: Option<String>,
+    entity: Option<String>,
+) -> Result<Vec<crate::finance::FinanceTransaction>, String> {
+    let conn = db_state.0.lock().map_err(|e| e.to_string())?;
+    crate::finance::list_transactions(&conn, limit, currency.as_deref(), entity.as_deref())
+}
+
+#[tauri::command]
+pub fn create_finance_transaction(
+    db_state: State<'_, DbState>,
+    input: crate::finance::CreateTransactionInput,
+) -> Result<crate::finance::FinanceTransaction, String> {
+    let conn = db_state.0.lock().map_err(|e| e.to_string())?;
+    crate::finance::create_transaction(&conn, input)
+}
+
+#[tauri::command]
+pub fn update_finance_transaction(
+    db_state: State<'_, DbState>,
+    input: crate::finance::UpdateTransactionInput,
+) -> Result<crate::finance::FinanceTransaction, String> {
+    let conn = db_state.0.lock().map_err(|e| e.to_string())?;
+    crate::finance::update_transaction(&conn, input)
+}
+
+#[tauri::command]
+pub fn delete_finance_transaction(
+    db_state: State<'_, DbState>,
+    id: String,
+) -> Result<(), String> {
+    let conn = db_state.0.lock().map_err(|e| e.to_string())?;
+    crate::finance::delete_transaction(&conn, &id)
+}
+
+#[tauri::command]
+pub fn list_finance_loans(
+    db_state: State<'_, DbState>,
+) -> Result<Vec<crate::finance::FinanceLoan>, String> {
+    let conn = db_state.0.lock().map_err(|e| e.to_string())?;
+    crate::finance::list_loans(&conn)
+}
+
+#[tauri::command]
+pub fn create_finance_loan(
+    db_state: State<'_, DbState>,
+    input: crate::finance::CreateLoanInput,
+) -> Result<crate::finance::FinanceLoan, String> {
+    let conn = db_state.0.lock().map_err(|e| e.to_string())?;
+    crate::finance::create_loan(&conn, input)
+}
+
+#[tauri::command]
+pub fn record_finance_loan_repayment(
+    db_state: State<'_, DbState>,
+    input: crate::finance::RecordRepaymentInput,
+) -> Result<crate::finance::FinanceLoan, String> {
+    let conn = db_state.0.lock().map_err(|e| e.to_string())?;
+    crate::finance::record_loan_repayment(&conn, input)
+}
+
+#[tauri::command]
+pub fn delete_finance_loan(
+    db_state: State<'_, DbState>,
+    id: String,
+) -> Result<(), String> {
+    let conn = db_state.0.lock().map_err(|e| e.to_string())?;
+    crate::finance::delete_loan(&conn, &id)
+}
+
+#[tauri::command]
+pub fn upsert_finance_budget(
+    db_state: State<'_, DbState>,
+    input: crate::finance::UpsertBudgetInput,
+) -> Result<crate::finance::FinanceBudget, String> {
+    let conn = db_state.0.lock().map_err(|e| e.to_string())?;
+    crate::finance::upsert_budget(&conn, input)
+}
+
+#[tauri::command]
+pub fn delete_finance_budget(
+    db_state: State<'_, DbState>,
+    id: String,
+) -> Result<(), String> {
+    let conn = db_state.0.lock().map_err(|e| e.to_string())?;
+    crate::finance::delete_budget(&conn, &id)
+}
+
+// ============================================================================
+// FINANCE: BILLS, RECURRING EXPENSES & LIVE AED/INR FX RATE
+// ============================================================================
+
+#[tauri::command]
+pub fn get_bills_dashboard(
+    db_state: State<'_, DbState>,
+) -> Result<crate::finance_bills::BillsDashboard, String> {
+    let conn = db_state.0.lock().map_err(|e| e.to_string())?;
+    crate::finance_bills::get_bills_dashboard(&conn)
+}
+
+#[tauri::command]
+pub fn create_recurring_rule(
+    db_state: State<'_, DbState>,
+    input: crate::finance_bills::CreateRecurringRuleInput,
+) -> Result<crate::finance_bills::RecurringExpenseRule, String> {
+    let conn = db_state.0.lock().map_err(|e| e.to_string())?;
+    crate::finance_bills::create_recurring_rule(&conn, input)
+}
+
+#[tauri::command]
+pub fn update_recurring_rule(
+    db_state: State<'_, DbState>,
+    input: crate::finance_bills::UpdateRecurringRuleInput,
+) -> Result<crate::finance_bills::RecurringExpenseRule, String> {
+    let conn = db_state.0.lock().map_err(|e| e.to_string())?;
+    crate::finance_bills::update_recurring_rule(&conn, input)
+}
+
+#[tauri::command]
+pub fn delete_recurring_rule(
+    db_state: State<'_, DbState>,
+    id: String,
+) -> Result<(), String> {
+    let conn = db_state.0.lock().map_err(|e| e.to_string())?;
+    crate::finance_bills::delete_recurring_rule(&conn, &id)
+}
+
+#[tauri::command]
+pub fn mark_bill_paid(
+    db_state: State<'_, DbState>,
+    input: crate::finance_bills::MarkBillPaidInput,
+) -> Result<crate::finance_bills::BillOccurrence, String> {
+    let conn = db_state.0.lock().map_err(|e| e.to_string())?;
+    crate::finance_bills::mark_bill_paid(&conn, input)
+}
+
+#[tauri::command]
+pub fn undo_bill_payment(
+    db_state: State<'_, DbState>,
+    bill_id: String,
+) -> Result<crate::finance_bills::BillOccurrence, String> {
+    let conn = db_state.0.lock().map_err(|e| e.to_string())?;
+    crate::finance_bills::undo_bill_payment(&conn, &bill_id)
+}
+
+#[tauri::command]
+pub async fn refresh_fx_rate(
+    db_state: State<'_, DbState>,
+) -> Result<crate::finance_bills::ExchangeRateInfo, String> {
+    let api_url = {
+        let conn = db_state.0.lock().map_err(|e| e.to_string())?;
+        crate::finance_bills::get_fx_settings(&conn).api_url
+    };
+    match crate::finance_bills::fetch_live_fx_rate(&api_url).await {
+        Ok((rate, provider)) => {
+            let conn = db_state.0.lock().map_err(|e| e.to_string())?;
+            crate::finance_bills::save_cached_fx_rate(&conn, rate, &provider)
+        }
+        Err(err) => {
+            let conn = db_state.0.lock().map_err(|e| e.to_string())?;
+            let mut cached = crate::finance_bills::get_cached_fx_rate(&conn);
+            cached.error = Some(err);
+            Ok(cached)
+        }
+    }
+}
+
+#[tauri::command]
+pub fn update_fx_settings(
+    db_state: State<'_, DbState>,
+    display_currency: String,
+    api_url: Option<String>,
+) -> Result<crate::finance_bills::FxSettings, String> {
+    let conn = db_state.0.lock().map_err(|e| e.to_string())?;
+    crate::finance_bills::update_fx_settings(&conn, &display_currency, api_url.as_deref())
 }
