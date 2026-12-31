@@ -1171,6 +1171,202 @@ pub(crate) fn run_migrations(conn: &Connection) -> Result<(), String> {
             .map_err(|e| format!("Failed to commit migration v20: {e}"))?;
     }
 
+    let applied_v21: bool = conn
+        .query_row(
+            "SELECT EXISTS(SELECT 1 FROM schema_migrations WHERE version = 21)",
+            [],
+            |row| row.get(0),
+        )
+        .map_err(|e| format!("Failed to check migration v21: {e}"))?;
+
+    if !applied_v21 {
+        let tx = conn
+            .unchecked_transaction()
+            .map_err(|e| format!("Failed to start migration v21: {e}"))?;
+
+        tx.execute_batch(
+            "
+            CREATE TABLE IF NOT EXISTS finance_accounts (
+                id TEXT PRIMARY KEY,
+                name TEXT NOT NULL,
+                account_type TEXT NOT NULL DEFAULT 'bank',
+                currency TEXT NOT NULL DEFAULT 'AED',
+                balance REAL NOT NULL DEFAULT 0,
+                entity TEXT NOT NULL DEFAULT 'Personal',
+                notes TEXT NOT NULL DEFAULT '',
+                created_at TEXT NOT NULL,
+                updated_at TEXT NOT NULL
+            );
+
+            CREATE TABLE IF NOT EXISTS finance_transactions (
+                id TEXT PRIMARY KEY,
+                account_id TEXT REFERENCES finance_accounts(id) ON DELETE SET NULL,
+                tx_type TEXT NOT NULL,
+                amount REAL NOT NULL,
+                currency TEXT NOT NULL DEFAULT 'AED',
+                category TEXT NOT NULL DEFAULT 'General',
+                description TEXT NOT NULL,
+                entity TEXT NOT NULL DEFAULT 'Personal',
+                tx_date TEXT NOT NULL,
+                status TEXT NOT NULL DEFAULT 'completed',
+                is_recurring INTEGER NOT NULL DEFAULT 0,
+                recurring_interval TEXT,
+                created_at TEXT NOT NULL,
+                updated_at TEXT NOT NULL
+            );
+            CREATE INDEX IF NOT EXISTS idx_fin_tx_date ON finance_transactions(tx_date DESC);
+            CREATE INDEX IF NOT EXISTS idx_fin_tx_entity ON finance_transactions(entity);
+            CREATE INDEX IF NOT EXISTS idx_fin_tx_status ON finance_transactions(status);
+
+            CREATE TABLE IF NOT EXISTS finance_loans (
+                id TEXT PRIMARY KEY,
+                direction TEXT NOT NULL DEFAULT 'owed_by_me',
+                counterparty TEXT NOT NULL,
+                principal_amount REAL NOT NULL,
+                remaining_amount REAL NOT NULL,
+                currency TEXT NOT NULL DEFAULT 'AED',
+                due_date TEXT,
+                entity TEXT NOT NULL DEFAULT 'Personal',
+                status TEXT NOT NULL DEFAULT 'active',
+                notes TEXT NOT NULL DEFAULT '',
+                created_at TEXT NOT NULL,
+                updated_at TEXT NOT NULL
+            );
+
+            CREATE TABLE IF NOT EXISTS finance_budgets (
+                id TEXT PRIMARY KEY,
+                category TEXT NOT NULL,
+                currency TEXT NOT NULL DEFAULT 'AED',
+                monthly_limit REAL NOT NULL,
+                entity TEXT NOT NULL DEFAULT 'Personal',
+                created_at TEXT NOT NULL,
+                updated_at TEXT NOT NULL,
+                UNIQUE(category, currency, entity)
+            );
+            ",
+        )
+        .map_err(|e| format!("Failed to apply migration v21: {e}"))?;
+
+        tx.execute(
+            "INSERT INTO schema_migrations (version, applied_at) VALUES (21, ?1)",
+            params![Utc::now().to_rfc3339()],
+        )
+        .map_err(|e| format!("Failed to record migration v21: {e}"))?;
+
+        tx.commit()
+            .map_err(|e| format!("Failed to commit migration v21: {e}"))?;
+    }
+
+    let applied_v22: bool = conn
+        .query_row(
+            "SELECT EXISTS(SELECT 1 FROM schema_migrations WHERE version = 22)",
+            [],
+            |row| row.get(0),
+        )
+        .map_err(|e| format!("Failed to check migration v22: {e}"))?;
+
+    if !applied_v22 {
+        let tx = conn
+            .unchecked_transaction()
+            .map_err(|e| format!("Failed to start migration v22: {e}"))?;
+
+        tx.execute_batch(
+            "
+            CREATE TABLE IF NOT EXISTS finance_recurring_rules (
+                id TEXT PRIMARY KEY,
+                name TEXT NOT NULL,
+                amount REAL NOT NULL,
+                currency TEXT NOT NULL DEFAULT 'AED',
+                category TEXT NOT NULL DEFAULT 'General',
+                entity TEXT NOT NULL DEFAULT 'Personal',
+                frequency TEXT NOT NULL DEFAULT 'monthly',
+                custom_interval_days INTEGER,
+                due_day INTEGER NOT NULL DEFAULT 1,
+                start_date TEXT NOT NULL,
+                end_date TEXT,
+                account_id TEXT REFERENCES finance_accounts(id) ON DELETE SET NULL,
+                status TEXT NOT NULL DEFAULT 'active',
+                reminder_days_before INTEGER NOT NULL DEFAULT 3,
+                notes TEXT NOT NULL DEFAULT '',
+                created_at TEXT NOT NULL,
+                updated_at TEXT NOT NULL
+            );
+
+            CREATE TABLE IF NOT EXISTS finance_bill_occurrences (
+                id TEXT PRIMARY KEY,
+                rule_id TEXT REFERENCES finance_recurring_rules(id) ON DELETE CASCADE,
+                name TEXT NOT NULL,
+                amount REAL NOT NULL,
+                currency TEXT NOT NULL DEFAULT 'AED',
+                category TEXT NOT NULL DEFAULT 'General',
+                entity TEXT NOT NULL DEFAULT 'Personal',
+                due_date TEXT NOT NULL,
+                frequency TEXT NOT NULL DEFAULT 'monthly',
+                status TEXT NOT NULL DEFAULT 'unpaid',
+                paid_date TEXT,
+                paid_account_id TEXT REFERENCES finance_accounts(id) ON DELETE SET NULL,
+                linked_tx_id TEXT REFERENCES finance_transactions(id) ON DELETE SET NULL,
+                exchange_rate_at_payment REAL,
+                created_at TEXT NOT NULL,
+                updated_at TEXT NOT NULL,
+                UNIQUE(rule_id, due_date)
+            );
+            CREATE INDEX IF NOT EXISTS idx_fin_bill_due ON finance_bill_occurrences(due_date ASC);
+            CREATE INDEX IF NOT EXISTS idx_fin_bill_status ON finance_bill_occurrences(status);
+
+            CREATE TABLE IF NOT EXISTS finance_exchange_rates (
+                pair TEXT PRIMARY KEY,
+                rate REAL NOT NULL,
+                inverse_rate REAL NOT NULL,
+                provider TEXT NOT NULL,
+                fetched_at TEXT NOT NULL
+            );
+
+            CREATE TABLE IF NOT EXISTS finance_fx_settings (
+                id INTEGER PRIMARY KEY CHECK (id = 1),
+                base_currency TEXT NOT NULL DEFAULT 'AED',
+                secondary_currency TEXT NOT NULL DEFAULT 'INR',
+                display_currency TEXT NOT NULL DEFAULT 'AED',
+                api_url TEXT NOT NULL DEFAULT 'https://open.er-api.com/v6/latest/AED',
+                updated_at TEXT NOT NULL
+            );
+            INSERT OR IGNORE INTO finance_fx_settings (id, base_currency, secondary_currency, display_currency, api_url, updated_at)
+                VALUES (1, 'AED', 'INR', 'AED', 'https://open.er-api.com/v6/latest/AED', datetime('now'));
+            ",
+        )
+        .map_err(|e| format!("Failed to apply migration v22: {e}"))?;
+
+        let has_fx_col: bool = tx
+            .prepare("PRAGMA table_info(finance_transactions)")
+            .and_then(|mut stmt| {
+                let cols = stmt.query_map([], |row| row.get::<_, String>(1))?;
+                let mut found = false;
+                for c in cols.flatten() {
+                    if c == "exchange_rate_used" {
+                        found = true;
+                        break;
+                    }
+                }
+                Ok(found)
+            })
+            .unwrap_or(false);
+        if !has_fx_col {
+            let _ = tx.execute(
+                "ALTER TABLE finance_transactions ADD COLUMN exchange_rate_used REAL",
+                [],
+            );
+        }
+
+        tx.execute(
+            "INSERT INTO schema_migrations (version, applied_at) VALUES (22, ?1)",
+            params![Utc::now().to_rfc3339()],
+        )
+        .map_err(|e| format!("Failed to record migration v22: {e}"))?;
+
+        tx.commit()
+            .map_err(|e| format!("Failed to commit migration v22: {e}"))?;
+    }
+
     Ok(())
 }
 
