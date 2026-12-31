@@ -210,6 +210,7 @@ export function AiAssistantView({
   const activeConvIdRef = useRef<string | null>(null);
   activeConvIdRef.current = activeConvId;
   const lastConsumedPromptRef = useRef<string | null>(null);
+  const pendingNewChatRef = useRef<boolean>(Boolean(pendingPrompt && pendingPrompt.trim()));
   const sendingRef = useRef(false);
 
   const refreshHealth = useCallback(async (showReconnecting = false) => {
@@ -273,6 +274,7 @@ export function AiAssistantView({
         : await nexusApi.listAiConversations();
       setConversations(list);
       setActiveConvId((prev) => {
+        if (pendingNewChatRef.current) return prev;
         if (prev && list.some((c) => c.id === prev)) return prev;
         return q ? prev : list[0]?.id ?? null;
       });
@@ -716,9 +718,16 @@ export function AiAssistantView({
       lastConsumedPromptRef.current !== pendingPrompt
     ) {
       lastConsumedPromptRef.current = pendingPrompt;
+      pendingNewChatRef.current = true;
       const promptToSend = pendingPrompt;
+      setActiveConvId(null);
+      setMessages([]);
+      setServiceError(null);
+      setFailedTurn(null);
       onPendingPromptConsumed?.();
-      void sendMessage(promptToSend, true);
+      void sendMessage(promptToSend, true).finally(() => {
+        pendingNewChatRef.current = false;
+      });
     }
   }, [pendingPrompt, onPendingPromptConsumed, sendMessage]);
 

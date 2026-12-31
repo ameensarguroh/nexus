@@ -66,6 +66,12 @@ pub const PROPOSAL_WRITE_TOOLS: &[&str] = &[
     "propose_rename_file",
     "propose_move_file",
     "propose_delete_file",
+    "propose_add_expense",
+    "propose_record_income",
+    "propose_create_loan",
+    "propose_record_loan_repayment",
+    "propose_create_upcoming_expense",
+    "propose_categorize_transaction",
 ];
 
 // ============================================================================
@@ -869,6 +875,117 @@ pub fn registered_ollama_tools() -> Vec<Value> {
                 }
             }
         }),
+        json!({
+            "type": "function",
+            "function": {
+                "name": "propose_add_expense",
+                "description": "Propose adding a completed expense to NEXUS Finance (requires explicit user approval).",
+                "parameters": {
+                    "type": "object",
+                    "properties": {
+                        "amount": { "type": "number" },
+                        "currency": { "type": "string", "enum": ["AED", "INR", "USD"] },
+                        "description": { "type": "string" },
+                        "category": { "type": "string" },
+                        "entity": { "type": "string" },
+                        "txDate": { "type": "string" },
+                        "isRecurring": { "type": "boolean" }
+                    },
+                    "required": ["amount", "description"]
+                }
+            }
+        }),
+        json!({
+            "type": "function",
+            "function": {
+                "name": "propose_record_income",
+                "description": "Propose recording actual received income in NEXUS Finance (requires explicit user approval).",
+                "parameters": {
+                    "type": "object",
+                    "properties": {
+                        "amount": { "type": "number" },
+                        "currency": { "type": "string", "enum": ["AED", "INR", "USD"] },
+                        "description": { "type": "string" },
+                        "category": { "type": "string" },
+                        "entity": { "type": "string" },
+                        "txDate": { "type": "string" }
+                    },
+                    "required": ["amount", "description"]
+                }
+            }
+        }),
+        json!({
+            "type": "function",
+            "function": {
+                "name": "propose_create_upcoming_expense",
+                "description": "Propose scheduling an upcoming/pending expense like rent or mess payment (requires explicit user approval).",
+                "parameters": {
+                    "type": "object",
+                    "properties": {
+                        "amount": { "type": "number" },
+                        "currency": { "type": "string", "enum": ["AED", "INR", "USD"] },
+                        "description": { "type": "string" },
+                        "category": { "type": "string" },
+                        "entity": { "type": "string" },
+                        "txDate": { "type": "string" },
+                        "isRecurring": { "type": "boolean" }
+                    },
+                    "required": ["amount", "description"]
+                }
+            }
+        }),
+        json!({
+            "type": "function",
+            "function": {
+                "name": "propose_create_loan",
+                "description": "Propose creating a loan or debt record in NEXUS Finance (requires explicit user approval).",
+                "parameters": {
+                    "type": "object",
+                    "properties": {
+                        "direction": { "type": "string", "enum": ["owed_by_me", "owed_to_me"] },
+                        "counterparty": { "type": "string" },
+                        "principalAmount": { "type": "number" },
+                        "currency": { "type": "string", "enum": ["AED", "INR", "USD"] },
+                        "dueDate": { "type": "string" },
+                        "entity": { "type": "string" },
+                        "notes": { "type": "string" }
+                    },
+                    "required": ["direction", "counterparty", "principalAmount"]
+                }
+            }
+        }),
+        json!({
+            "type": "function",
+            "function": {
+                "name": "propose_record_loan_repayment",
+                "description": "Propose recording a repayment against an active loan (requires explicit user approval).",
+                "parameters": {
+                    "type": "object",
+                    "properties": {
+                        "loanId": { "type": "string" },
+                        "amount": { "type": "number" },
+                        "txDate": { "type": "string" },
+                        "notes": { "type": "string" }
+                    },
+                    "required": ["loanId", "amount"]
+                }
+            }
+        }),
+        json!({
+            "type": "function",
+            "function": {
+                "name": "propose_categorize_transaction",
+                "description": "Propose updating the category of an existing transaction (requires explicit user approval).",
+                "parameters": {
+                    "type": "object",
+                    "properties": {
+                        "id": { "type": "string" },
+                        "category": { "type": "string" }
+                    },
+                    "required": ["id", "category"]
+                }
+            }
+        }),
     ]
 }
 
@@ -1610,6 +1727,71 @@ pub fn validate_proposal_payload(
             let canonical = serde_json::to_string(&payload).map_err(|e| e.to_string())?;
             Ok((canonical, summary))
         }
+        "propose_add_expense" => {
+            let amount = raw_args.get("amount").and_then(|v| v.as_f64()).unwrap_or(0.0);
+            let desc = raw_args.get("description").and_then(|v| v.as_str()).unwrap_or("").trim();
+            let curr = crate::finance::normalize_currency(raw_args.get("currency").and_then(|v| v.as_str()));
+            if amount <= 0.0 || desc.is_empty() {
+                return Err("Expense requires a positive amount and description.".into());
+            }
+            let summary = format!("Add expense: {curr} {amount:.2} — {desc}");
+            let canonical = serde_json::to_string(&raw_args).map_err(|e| e.to_string())?;
+            Ok((canonical, summary))
+        }
+        "propose_record_income" => {
+            let amount = raw_args.get("amount").and_then(|v| v.as_f64()).unwrap_or(0.0);
+            let desc = raw_args.get("description").and_then(|v| v.as_str()).unwrap_or("").trim();
+            let curr = crate::finance::normalize_currency(raw_args.get("currency").and_then(|v| v.as_str()));
+            if amount <= 0.0 || desc.is_empty() {
+                return Err("Income requires a positive amount and description.".into());
+            }
+            let summary = format!("Record income: {curr} {amount:.2} — {desc}");
+            let canonical = serde_json::to_string(&raw_args).map_err(|e| e.to_string())?;
+            Ok((canonical, summary))
+        }
+        "propose_create_upcoming_expense" => {
+            let amount = raw_args.get("amount").and_then(|v| v.as_f64()).unwrap_or(0.0);
+            let desc = raw_args.get("description").and_then(|v| v.as_str()).unwrap_or("").trim();
+            let curr = crate::finance::normalize_currency(raw_args.get("currency").and_then(|v| v.as_str()));
+            if amount <= 0.0 || desc.is_empty() {
+                return Err("Upcoming expense requires a positive amount and description.".into());
+            }
+            let summary = format!("Schedule upcoming expense: {curr} {amount:.2} — {desc}");
+            let canonical = serde_json::to_string(&raw_args).map_err(|e| e.to_string())?;
+            Ok((canonical, summary))
+        }
+        "propose_create_loan" => {
+            let amount = raw_args.get("principalAmount").and_then(|v| v.as_f64()).unwrap_or(0.0);
+            let party = raw_args.get("counterparty").and_then(|v| v.as_str()).unwrap_or("").trim();
+            let dir = raw_args.get("direction").and_then(|v| v.as_str()).unwrap_or("owed_by_me");
+            let curr = crate::finance::normalize_currency(raw_args.get("currency").and_then(|v| v.as_str()));
+            if amount <= 0.0 || party.is_empty() {
+                return Err("Loan requires a positive amount and counterparty.".into());
+            }
+            let summary = format!("Create loan ({dir}): {curr} {amount:.2} — {party}");
+            let canonical = serde_json::to_string(&raw_args).map_err(|e| e.to_string())?;
+            Ok((canonical, summary))
+        }
+        "propose_record_loan_repayment" => {
+            let amount = raw_args.get("amount").and_then(|v| v.as_f64()).unwrap_or(0.0);
+            let loan_id = raw_args.get("loanId").and_then(|v| v.as_str()).unwrap_or("").trim();
+            if amount <= 0.0 || loan_id.is_empty() {
+                return Err("Repayment requires a valid loanId and positive amount.".into());
+            }
+            let summary = format!("Record loan repayment: {amount:.2} on loan {loan_id}");
+            let canonical = serde_json::to_string(&raw_args).map_err(|e| e.to_string())?;
+            Ok((canonical, summary))
+        }
+        "propose_categorize_transaction" => {
+            let id = raw_args.get("id").and_then(|v| v.as_str()).unwrap_or("").trim();
+            let cat = raw_args.get("category").and_then(|v| v.as_str()).unwrap_or("").trim();
+            if id.is_empty() || cat.is_empty() {
+                return Err("Categorization requires transaction id and category.".into());
+            }
+            let summary = format!("Categorize transaction {id} as \"{cat}\"");
+            let canonical = serde_json::to_string(&raw_args).map_err(|e| e.to_string())?;
+            Ok((canonical, summary))
+        }
         _ => Err(format!("Tool '{tool_name}' is not a valid proposal tool")),
     }
 }
@@ -1733,6 +1915,107 @@ pub fn execute_approved_proposal(conn: &Connection, proposal: &AiProposal) -> Re
         | "propose_move_file"
         | "propose_delete_file" => {
             crate::local_files::execute_file_proposal(conn, &proposal.tool_name, &args_val)
+        }
+        "propose_add_expense" => {
+            crate::finance::create_transaction(
+                conn,
+                crate::finance::CreateTransactionInput {
+                    account_id: None,
+                    tx_type: "expense".into(),
+                    amount: args_val.get("amount").and_then(|v| v.as_f64()).unwrap_or(0.0),
+                    currency: args_val.get("currency").and_then(|v| v.as_str()).map(String::from),
+                    category: args_val.get("category").and_then(|v| v.as_str()).map(String::from),
+                    description: args_val.get("description").and_then(|v| v.as_str()).unwrap_or("Expense").to_string(),
+                    entity: args_val.get("entity").and_then(|v| v.as_str()).map(String::from),
+                    tx_date: args_val.get("txDate").and_then(|v| v.as_str()).map(String::from),
+                    status: Some("completed".into()),
+                    is_recurring: args_val.get("isRecurring").and_then(|v| v.as_bool()),
+                    recurring_interval: Some("monthly".into()),
+                },
+            )?;
+            Ok(())
+        }
+        "propose_record_income" => {
+            crate::finance::create_transaction(
+                conn,
+                crate::finance::CreateTransactionInput {
+                    account_id: None,
+                    tx_type: "income".into(),
+                    amount: args_val.get("amount").and_then(|v| v.as_f64()).unwrap_or(0.0),
+                    currency: args_val.get("currency").and_then(|v| v.as_str()).map(String::from),
+                    category: args_val.get("category").and_then(|v| v.as_str()).map(String::from),
+                    description: args_val.get("description").and_then(|v| v.as_str()).unwrap_or("Income").to_string(),
+                    entity: args_val.get("entity").and_then(|v| v.as_str()).map(String::from),
+                    tx_date: args_val.get("txDate").and_then(|v| v.as_str()).map(String::from),
+                    status: Some("completed".into()),
+                    is_recurring: Some(false),
+                    recurring_interval: None,
+                },
+            )?;
+            Ok(())
+        }
+        "propose_create_upcoming_expense" => {
+            crate::finance::create_transaction(
+                conn,
+                crate::finance::CreateTransactionInput {
+                    account_id: None,
+                    tx_type: "expense".into(),
+                    amount: args_val.get("amount").and_then(|v| v.as_f64()).unwrap_or(0.0),
+                    currency: args_val.get("currency").and_then(|v| v.as_str()).map(String::from),
+                    category: args_val.get("category").and_then(|v| v.as_str()).map(String::from),
+                    description: args_val.get("description").and_then(|v| v.as_str()).unwrap_or("Upcoming expense").to_string(),
+                    entity: args_val.get("entity").and_then(|v| v.as_str()).map(String::from),
+                    tx_date: args_val.get("txDate").and_then(|v| v.as_str()).map(String::from),
+                    status: Some("pending".into()),
+                    is_recurring: args_val.get("isRecurring").and_then(|v| v.as_bool()),
+                    recurring_interval: Some("monthly".into()),
+                },
+            )?;
+            Ok(())
+        }
+        "propose_create_loan" => {
+            crate::finance::create_loan(
+                conn,
+                crate::finance::CreateLoanInput {
+                    direction: args_val.get("direction").and_then(|v| v.as_str()).unwrap_or("owed_by_me").to_string(),
+                    counterparty: args_val.get("counterparty").and_then(|v| v.as_str()).unwrap_or("Unknown").to_string(),
+                    principal_amount: args_val.get("principalAmount").and_then(|v| v.as_f64()).unwrap_or(0.0),
+                    remaining_amount: None,
+                    currency: args_val.get("currency").and_then(|v| v.as_str()).map(String::from),
+                    due_date: args_val.get("dueDate").and_then(|v| v.as_str()).map(String::from),
+                    entity: args_val.get("entity").and_then(|v| v.as_str()).map(String::from),
+                    notes: args_val.get("notes").and_then(|v| v.as_str()).map(String::from),
+                },
+            )?;
+            Ok(())
+        }
+        "propose_record_loan_repayment" => {
+            crate::finance::record_loan_repayment(
+                conn,
+                crate::finance::RecordRepaymentInput {
+                    loan_id: args_val.get("loanId").and_then(|v| v.as_str()).unwrap_or("").to_string(),
+                    amount: args_val.get("amount").and_then(|v| v.as_f64()).unwrap_or(0.0),
+                    account_id: None,
+                    tx_date: args_val.get("txDate").and_then(|v| v.as_str()).map(String::from),
+                    notes: args_val.get("notes").and_then(|v| v.as_str()).map(String::from),
+                },
+            )?;
+            Ok(())
+        }
+        "propose_categorize_transaction" => {
+            crate::finance::update_transaction(
+                conn,
+                crate::finance::UpdateTransactionInput {
+                    id: args_val.get("id").and_then(|v| v.as_str()).unwrap_or("").to_string(),
+                    category: args_val.get("category").and_then(|v| v.as_str()).map(String::from),
+                    description: None,
+                    entity: None,
+                    status: None,
+                    tx_date: None,
+                    amount: None,
+                },
+            )?;
+            Ok(())
         }
         other => Err(format!("Unsupported proposal tool '{other}'")),
     }
