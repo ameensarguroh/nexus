@@ -6,6 +6,7 @@ export type NavSectionId =
   | 'notes'
   | 'university'
   | 'projects'
+  | 'finance'
   | 'business'
   | 'drive'
   | 'network'

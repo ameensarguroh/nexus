@@ -8,6 +8,7 @@ export const SIDEBAR_NAV_ITEMS: NavItem[] = [
   { id: 'notes', label: 'Notes', group: 'main' },
   { id: 'university', label: 'University', group: 'management' },
   { id: 'projects', label: 'Projects', group: 'management' },
+  { id: 'finance', label: 'Finance', group: 'management' },
   { id: 'business', label: 'Business', group: 'management' },
   { id: 'drive', label: 'Drive', group: 'locations' },
   { id: 'network', label: 'Network', group: 'locations' },

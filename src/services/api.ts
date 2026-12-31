@@ -33,8 +33,18 @@ import type {
   AiConfig,
   AiHealth,
   AvailableModelOption,
+  BillOccurrence,
+  BillsDashboard,
+  ExchangeRateInfo,
+  FinanceAccount,
+  FinanceBudget,
+  FinanceLoan,
+  FinanceOverview,
+  FinanceTransaction,
+  FxSettings,
   ProviderConfigInfo,
   ProviderRateLimit,
+  RecurringExpenseRule,
   Project,
   ProjectMilestone,
   RestoreSummary,
@@ -147,6 +157,124 @@ export const nexusApi = {
     callCommand<AvailableModelOption[]>('get_all_available_models'),
   getRateLimits: () =>
     callCommand<ProviderRateLimit[]>('get_rate_limits'),
+
+  // Finance & Personal CFO
+  getFinanceOverview: () =>
+    callCommand<FinanceOverview>('get_finance_overview'),
+  listFinanceAccounts: () =>
+    callCommand<FinanceAccount[]>('list_finance_accounts'),
+  createFinanceAccount: (input: {
+    name: string;
+    accountType?: string;
+    currency?: string;
+    balance?: number;
+    entity?: string;
+    notes?: string;
+  }) => callCommand<FinanceAccount>('create_finance_account', { input }),
+  deleteFinanceAccount: (id: string) =>
+    callCommand<void>('delete_finance_account', { id }),
+  listFinanceTransactions: (limit?: number, currency?: string, entity?: string) =>
+    callCommand<FinanceTransaction[]>('list_finance_transactions', {
+      limit: limit ?? null,
+      currency: currency ?? null,
+      entity: entity ?? null,
+    }),
+  createFinanceTransaction: (input: {
+    accountId?: string | null;
+    txType: string;
+    amount: number;
+    currency?: string;
+    category?: string;
+    description: string;
+    entity?: string;
+    txDate?: string;
+    status?: string;
+    isRecurring?: boolean;
+    recurringInterval?: string;
+  }) => callCommand<FinanceTransaction>('create_finance_transaction', { input }),
+  deleteFinanceTransaction: (id: string) =>
+    callCommand<void>('delete_finance_transaction', { id }),
+  listFinanceLoans: () =>
+    callCommand<FinanceLoan[]>('list_finance_loans'),
+  createFinanceLoan: (input: {
+    direction: string;
+    counterparty: string;
+    principalAmount: number;
+    remainingAmount?: number;
+    currency?: string;
+    dueDate?: string;
+    entity?: string;
+    notes?: string;
+  }) => callCommand<FinanceLoan>('create_finance_loan', { input }),
+  recordFinanceLoanRepayment: (input: {
+    loanId: string;
+    amount: number;
+    accountId?: string | null;
+    txDate?: string;
+    notes?: string;
+  }) => callCommand<FinanceLoan>('record_finance_loan_repayment', { input }),
+  deleteFinanceLoan: (id: string) =>
+    callCommand<void>('delete_finance_loan', { id }),
+  upsertFinanceBudget: (input: {
+    category: string;
+    currency?: string;
+    monthlyLimit: number;
+    entity?: string;
+  }) => callCommand<FinanceBudget>('upsert_finance_budget', { input }),
+  deleteFinanceBudget: (id: string) =>
+    callCommand<void>('delete_finance_budget', { id }),
+
+  // Bills, Recurring Expenses & Live FX Rate
+  getBillsDashboard: () =>
+    callCommand<BillsDashboard>('get_bills_dashboard'),
+  createRecurringRule: (input: {
+    name: string;
+    amount: number;
+    currency?: string;
+    category?: string;
+    entity?: string;
+    frequency?: string;
+    customIntervalDays?: number | null;
+    dueDay?: number;
+    startDate?: string;
+    endDate?: string | null;
+    accountId?: string | null;
+    reminderDaysBefore?: number;
+    notes?: string;
+  }) => callCommand<RecurringExpenseRule>('create_recurring_rule', { input }),
+  updateRecurringRule: (input: {
+    id: string;
+    name?: string;
+    amount?: number;
+    currency?: string;
+    category?: string;
+    entity?: string;
+    frequency?: string;
+    customIntervalDays?: number | null;
+    dueDay?: number;
+    startDate?: string;
+    endDate?: string | null;
+    accountId?: string | null;
+    status?: string;
+    reminderDaysBefore?: number;
+    notes?: string;
+  }) => callCommand<RecurringExpenseRule>('update_recurring_rule', { input }),
+  deleteRecurringRule: (id: string) =>
+    callCommand<void>('delete_recurring_rule', { id }),
+  markBillPaid: (input: {
+    billId: string;
+    paidDate?: string;
+    accountId?: string | null;
+  }) => callCommand<BillOccurrence>('mark_bill_paid', { input }),
+  undoBillPayment: (billId: string) =>
+    callCommand<BillOccurrence>('undo_bill_payment', { billId }),
+  refreshFxRate: () =>
+    callCommand<ExchangeRateInfo>('refresh_fx_rate'),
+  updateFxSettings: (displayCurrency: string, apiUrl?: string) =>
+    callCommand<FxSettings>('update_fx_settings', {
+      displayCurrency,
+      apiUrl: apiUrl ?? null,
+    }),
 
   // Google AI Studio (Gemini API)
   getAiConfig: () => callCommand<AiConfig>('get_ai_config'),

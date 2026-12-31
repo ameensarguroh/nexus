@@ -326,6 +326,203 @@ export interface ProviderRateLimit {
   lastUpdatedAt: string | null;
 }
 
+// ============================================================================
+// FINANCE & PERSONAL CFO
+// ============================================================================
+
+export interface FinanceAccount {
+  id: string;
+  name: string;
+  accountType: string;
+  currency: string;
+  balance: number;
+  entity: string;
+  notes: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface FinanceTransaction {
+  id: string;
+  accountId: string | null;
+  accountName: string | null;
+  txType: 'income' | 'expense' | 'expected_income' | string;
+  amount: number;
+  currency: string;
+  category: string;
+  description: string;
+  entity: string;
+  txDate: string;
+  status: 'completed' | 'pending' | 'expected' | string;
+  isRecurring: boolean;
+  recurringInterval: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface FinanceLoan {
+  id: string;
+  direction: 'owed_by_me' | 'owed_to_me' | string;
+  counterparty: string;
+  principalAmount: number;
+  remainingAmount: number;
+  currency: string;
+  dueDate: string | null;
+  entity: string;
+  status: 'active' | 'paid' | 'overdue' | string;
+  notes: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface FinanceBudget {
+  id: string;
+  category: string;
+  currency: string;
+  monthlyLimit: number;
+  entity: string;
+  spentThisMonth: number;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface CurrencySummary {
+  currency: string;
+  availableBalance: number;
+  monthlyIncome: number;
+  monthlyExpenses: number;
+  expectedIncome: number;
+  upcomingObligations: number;
+  outstandingDebt: number;
+  receivableLoans: number;
+  projectedEomActual: number;
+  projectedEomWithExpected: number;
+  shortageAmount: number;
+  cashFlowStatus: string;
+}
+
+export interface FinanceAlert {
+  id: string;
+  severity: 'critical' | 'warning' | 'info' | string;
+  alertType: string;
+  title: string;
+  detail: string;
+  currency: string | null;
+  amount: number | null;
+}
+
+export interface DailyFinancialBriefing {
+  greetingLine: string;
+  summaryLines: string[];
+  upcomingObligations: string[];
+  statusMessage: string;
+  priorityAction: string;
+  hasShortage: boolean;
+  hasData: boolean;
+}
+
+export interface FinanceOverview {
+  hasData: boolean;
+  currencies: CurrencySummary[];
+  accounts: FinanceAccount[];
+  upcomingPayments: FinanceTransaction[];
+  loans: FinanceLoan[];
+  budgets: FinanceBudget[];
+  spendingByCategory: { category: string; currency: string; amount: number }[];
+  entitySummaries: {
+    entity: string;
+    currency: string;
+    income: number;
+    expenses: number;
+    expectedIncome: number;
+    net: number;
+  }[];
+  monthlyTrend: { month: string; currency: string; income: number; expenses: number }[];
+  alerts: FinanceAlert[];
+  briefing: DailyFinancialBriefing;
+}
+
+// ============================================================================
+// BILLS, RECURRING EXPENSES & LIVE EXCHANGE RATES
+// ============================================================================
+
+export interface RecurringExpenseRule {
+  id: string;
+  name: string;
+  amount: number;
+  currency: string;
+  category: string;
+  entity: string;
+  frequency: string;
+  customIntervalDays: number | null;
+  dueDay: number;
+  startDate: string;
+  endDate: string | null;
+  accountId: string | null;
+  accountName: string | null;
+  status: 'active' | 'paused' | string;
+  reminderDaysBefore: number;
+  notes: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface BillOccurrence {
+  id: string;
+  ruleId: string | null;
+  name: string;
+  amount: number;
+  currency: string;
+  category: string;
+  entity: string;
+  dueDate: string;
+  frequency: string;
+  status: 'unpaid' | 'paid' | string;
+  displayStatus: 'paid' | 'due_today' | 'overdue' | 'upcoming' | string;
+  paidDate: string | null;
+  paidAccountId: string | null;
+  paidAccountName: string | null;
+  linkedTxId: string | null;
+  exchangeRateAtPayment: number | null;
+}
+
+export interface ExchangeRateInfo {
+  pair: string;
+  rate: number | null;
+  inverseRate: number | null;
+  provider: string;
+  fetchedAt: string | null;
+  status: 'live' | 'cached' | 'unavailable' | string;
+  error: string | null;
+}
+
+export interface FxSettings {
+  baseCurrency: string;
+  secondaryCurrency: string;
+  displayCurrency: string;
+  apiUrl: string;
+  updatedAt: string;
+}
+
+export interface BillsDashboard {
+  dueToday: BillOccurrence[];
+  upcoming: BillOccurrence[];
+  paidThisMonth: BillOccurrence[];
+  overdue: BillOccurrence[];
+  allBills: BillOccurrence[];
+  rules: RecurringExpenseRule[];
+  nextPaymentDue: BillOccurrence | null;
+  monthlyRecurringAed: number;
+  monthlyRecurringInr: number;
+  paidThisMonthAed: number;
+  paidThisMonthInr: number;
+  upcomingTotalAed: number;
+  upcomingTotalInr: number;
+  overdueCount: number;
+  exchangeRate: ExchangeRateInfo;
+  fxSettings: FxSettings;
+}
+
 export interface AiConversation {
   id: string;
   title: string;

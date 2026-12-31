@@ -13,6 +13,7 @@ import {
   SquareCheck,
   Trash2,
   User,
+  Wallet,
 } from 'lucide-react';
 import type { NavItem, NavSectionId } from '../../types/dashboard';
 
@@ -31,6 +32,7 @@ const NAV_ICONS: Record<NavSectionId, React.ComponentType<{ className?: string; 
   notes: NotebookPen,
   university: GraduationCap,
   projects: FileText,
+  finance: Wallet,
   business: ArrowDownCircle,
   drive: Cloud,
   network: Globe,
