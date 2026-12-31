@@ -6,7 +6,7 @@ import { DEFAULT_PROFILE, SIDEBAR_NAV_ITEMS } from './data/navigation';
 import { useDashboardData } from './hooks/useDashboardData';
 import { getErrorMessage, isTauriRuntime, nexusApi } from './services/api';
 import type { NavSectionId } from './types/dashboard';
-import type { CalendarEvent, DashboardBriefing, Task } from './types/models';
+import type { CalendarEvent, DashboardBriefing, FinanceOverview, Task } from './types/models';
 import {
   buildActionableSuggestions,
   buildBriefingParagraphs,
@@ -32,6 +32,7 @@ import { NotesView } from './components/notes/NotesView';
 import { CalendarView } from './components/calendar/CalendarView';
 import { AiAssistantView } from './components/ai/AiAssistantView';
 import { DriveView } from './components/drive/DriveView';
+import { FinanceView } from './components/finance/FinanceView';
 import { SettingsView } from './components/settings/SettingsView';
 import { MessageComposer } from './components/ai/MessageComposer';
 import type { QuickCaptureDraft } from './utils/quickCapture';
@@ -41,6 +42,24 @@ export function App() {
   const [notice, setNotice] = useState<string | null>(null);
   const [captureVersion, setCaptureVersion] = useState(0);
   const [pendingAiPrompt, setPendingAiPrompt] = useState<string | null>(null);
+  const [financeSnapshot, setFinanceSnapshot] = useState<FinanceOverview | null>(null);
+
+  useEffect(() => {
+    if (!isTauriRuntime()) return;
+    let active = true;
+    const loadFin = async () => {
+      try {
+        const fin = await nexusApi.getFinanceOverview();
+        if (active) setFinanceSnapshot(fin);
+      } catch {
+        // ignore
+      }
+    };
+    void loadFin();
+    return () => {
+      active = false;
+    };
+  }, [activeSection, captureVersion]);
 
   const {
     data: overview,
@@ -216,8 +235,8 @@ export function App() {
     return () => window.clearTimeout(timer);
   }, [activeSection, dashboardLoading, overviewSignature]);
 
-  const briefingParagraphs = useMemo(
-    () =>
+  const briefingParagraphs = useMemo(() => {
+    const base =
       aiBriefing && aiBriefing.paragraphs.length > 0 && !dashboardLoading
         ? aiBriefing.paragraphs
         : buildBriefingParagraphs(
@@ -226,9 +245,17 @@ export function App() {
             dashboardLoading,
             tomorrowEvents,
             tomorrowTasks
-          ),
-    [aiBriefing, overview, dashboardLoading, tomorrowEvents, tomorrowTasks]
-  );
+          );
+    if (financeSnapshot?.briefing.hasData) {
+      const fin = financeSnapshot.briefing;
+      const finLine = [
+        ...fin.summaryLines,
+        fin.hasShortage ? `${fin.statusMessage} ${fin.priorityAction}` : fin.priorityAction,
+      ].join(' ');
+      return [...base, `Finance: ${finLine}`];
+    }
+    return base;
+  }, [aiBriefing, overview, dashboardLoading, tomorrowEvents, tomorrowTasks, financeSnapshot]);
 
   const suggestions = useMemo(
     () =>
@@ -370,6 +397,15 @@ export function App() {
                 pendingPrompt={pendingAiPrompt}
                 onPendingPromptConsumed={() => setPendingAiPrompt(null)}
                 onDataChanged={handleWorkspaceDataChanged}
+                onNotify={showNotice}
+              />
+            ) : activeSection === 'finance' ? (
+              <FinanceView
+                refreshKey={captureVersion}
+                onAskAi={(prompt) => {
+                  setPendingAiPrompt(prompt);
+                  setActiveSection('ai-assistant');
+                }}
                 onNotify={showNotice}
               />
             ) : activeSection === 'drive' ? (
