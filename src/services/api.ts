@@ -261,6 +261,8 @@ export const nexusApi = {
   }) => callCommand<RecurringExpenseRule>('update_recurring_rule', { input }),
   deleteRecurringRule: (id: string) =>
     callCommand<void>('delete_recurring_rule', { id }),
+  deleteBillOccurrence: (id: string) =>
+    callCommand<void>('delete_bill_occurrence', { id }),
   markBillPaid: (input: {
     billId: string;
     paidDate?: string;

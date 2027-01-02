@@ -114,6 +114,7 @@ export function BillsRecurringTab({
   const [payDate, setPayDate] = useState(() => new Date().toISOString().slice(0, 10));
   const [payAccountId, setPayAccountId] = useState('');
   const [undoBill, setUndoBill] = useState<BillOccurrence | null>(null);
+  const [deleteBill, setDeleteBill] = useState<BillOccurrence | null>(null);
   const [ruleModal, setRuleModal] = useState<'closed' | 'create' | 'edit'>('closed');
   const [editingRuleId, setEditingRuleId] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -592,43 +593,53 @@ export function BillsRecurringTab({
                         </span>
                       </td>
                       <td className="px-3.5 py-2.5 text-right">
-                        {b.status === 'paid' ? (
-                          <button
-                            type="button"
-                            onClick={() => setUndoBill(b)}
-                            className="inline-flex cursor-pointer items-center gap-1 rounded-full border border-white/15 bg-white/[0.06] px-2.5 py-1 text-[10.5px] text-white/75 hover:bg-white/12 hover:text-white"
-                            title={`Paid on ${b.paidDate ?? b.dueDate}`}
-                          >
-                            <RotateCcw className="h-3 w-3" /> Undo
-                          </button>
-                        ) : (
-                          <div className="inline-flex items-center gap-1.5">
-                            {b.ruleId && (
+                        <div className="inline-flex items-center gap-1.5">
+                          {b.status === 'paid' ? (
+                            <button
+                              type="button"
+                              onClick={() => setUndoBill(b)}
+                              className="inline-flex cursor-pointer items-center gap-1 rounded-full border border-white/15 bg-white/[0.06] px-2.5 py-1 text-[10.5px] text-white/75 hover:bg-white/12 hover:text-white"
+                              title={`Paid on ${b.paidDate ?? b.dueDate}`}
+                            >
+                              <RotateCcw className="h-3 w-3" /> Undo
+                            </button>
+                          ) : (
+                            <>
+                              {b.ruleId && (
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    const rule = dashboard.rules.find((r) => r.id === b.ruleId);
+                                    if (rule) openEditRule(rule);
+                                  }}
+                                  className="cursor-pointer rounded-full border border-white/15 bg-white/[0.06] p-1.5 text-white/70 hover:bg-white/15 hover:text-white"
+                                  title="Edit recurring expense / amount"
+                                >
+                                  <Pencil className="h-3 w-3" />
+                                </button>
+                              )}
                               <button
                                 type="button"
                                 onClick={() => {
-                                  const rule = dashboard.rules.find((r) => r.id === b.ruleId);
-                                  if (rule) openEditRule(rule);
+                                  setPayModalBill(b);
+                                  setPayDate(new Date().toISOString().slice(0, 10));
+                                  setPayAccountId('');
                                 }}
-                                className="cursor-pointer rounded-full border border-white/15 bg-white/[0.06] p-1.5 text-white/70 hover:bg-white/15 hover:text-white"
-                                title="Edit recurring expense / amount"
+                                className="inline-flex cursor-pointer items-center gap-1 rounded-full border border-emerald-400/40 bg-emerald-500/20 px-2.5 py-1 text-[10.5px] font-medium text-emerald-100 hover:bg-emerald-500/30"
                               >
-                                <Pencil className="h-3 w-3" />
+                                <CheckCircle2 className="h-3 w-3" /> Mark Paid
                               </button>
-                            )}
-                            <button
-                              type="button"
-                              onClick={() => {
-                                setPayModalBill(b);
-                                setPayDate(new Date().toISOString().slice(0, 10));
-                                setPayAccountId('');
-                              }}
-                              className="inline-flex cursor-pointer items-center gap-1 rounded-full border border-emerald-400/40 bg-emerald-500/20 px-2.5 py-1 text-[10.5px] font-medium text-emerald-100 hover:bg-emerald-500/30"
-                            >
-                              <CheckCircle2 className="h-3 w-3" /> Mark Paid
-                            </button>
-                          </div>
-                        )}
+                            </>
+                          )}
+                          <button
+                            type="button"
+                            onClick={() => setDeleteBill(b)}
+                            className="cursor-pointer rounded-full border border-white/10 bg-white/[0.04] p-1.5 text-white/45 hover:border-rose-400/30 hover:bg-rose-400/15 hover:text-rose-300"
+                            title="Delete bill / recurring expense"
+                          >
+                            <Trash2 className="h-3 w-3" />
+                          </button>
+                        </div>
                       </td>
                     </tr>
                   );
@@ -691,6 +702,65 @@ export function BillsRecurringTab({
                 className="cursor-pointer rounded-full border border-emerald-400/40 bg-emerald-500/25 px-4 py-1.5 text-[12px] font-medium text-emerald-100 hover:bg-emerald-500/35 disabled:opacity-50"
               >
                 {busy ? 'Recording…' : 'Confirm Paid'}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* DELETE BILL MODAL */}
+      {deleteBill && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/65 p-4 backdrop-blur-sm">
+          <div className="w-full max-w-[390px] rounded-[22px] border border-white/20 bg-[#151B26] p-5 shadow-2xl">
+            <h3 className="text-[15px] font-semibold text-white">Delete Bill?</h3>
+            <p className="mt-1.5 text-[12.5px] text-white/75">
+              Choose what to delete for <strong>{deleteBill.name}</strong> ({fmtOriginal(deleteBill.currency, deleteBill.amount)}):
+            </p>
+            <div className="mt-4 flex flex-col gap-2">
+              {deleteBill.ruleId && (
+                <button
+                  type="button"
+                  disabled={busy}
+                  onClick={async () => {
+                    setBusy(true);
+                    try {
+                      await nexusApi.deleteRecurringRule(deleteBill.ruleId!);
+                      onNotify(`Deleted "${deleteBill.name}" and its recurring schedule.`);
+                      setDeleteBill(null);
+                      await onRefresh();
+                    } finally {
+                      setBusy(false);
+                    }
+                  }}
+                  className="w-full cursor-pointer rounded-full border border-rose-400/40 bg-rose-500/25 px-4 py-2 text-[12px] font-medium text-rose-100 hover:bg-rose-500/35 disabled:opacity-50"
+                >
+                  Delete Recurring Rule &amp; All Bills
+                </button>
+              )}
+              <button
+                type="button"
+                disabled={busy}
+                onClick={async () => {
+                  setBusy(true);
+                  try {
+                    await nexusApi.deleteBillOccurrence(deleteBill.id);
+                    onNotify(`Deleted "${deleteBill.name}" (${deleteBill.dueDate}).`);
+                    setDeleteBill(null);
+                    await onRefresh();
+                  } finally {
+                    setBusy(false);
+                  }
+                }}
+                className="w-full cursor-pointer rounded-full border border-white/15 bg-white/[0.08] px-4 py-2 text-[12px] font-medium text-white hover:bg-white/15 disabled:opacity-50"
+              >
+                Delete Only This Entry ({deleteBill.dueDate})
+              </button>
+              <button
+                type="button"
+                onClick={() => setDeleteBill(null)}
+                className="w-full cursor-pointer rounded-full border border-transparent px-4 py-1.5 text-[12px] text-white/60 hover:text-white"
+              >
+                Cancel
               </button>
             </div>
           </div>
