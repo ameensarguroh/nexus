@@ -511,8 +511,8 @@ pub fn create_recurring_rule(
     )
     .map_err(|e| format!("Failed to create recurring rule: {e}"))?;
 
-    // Immediately generate next upcoming unpaid occurrence (35-day horizon — no 3x clutter!)
-    let _ = generate_upcoming_occurrences(conn, Local::now().date_naive(), 35);
+    // Immediately generate only the current month's occurrence (1 row per bill!)
+    let _ = generate_upcoming_occurrences(conn, Local::now().date_naive(), 0);
 
     list_recurring_rules(conn)?
         .into_iter()
@@ -609,7 +609,7 @@ pub fn update_recurring_rule(
     );
 
     if status == "active" {
-        let _ = generate_upcoming_occurrences(conn, Local::now().date_naive(), 35);
+        let _ = generate_upcoming_occurrences(conn, Local::now().date_naive(), 0);
     }
 
     list_recurring_rules(conn)?
@@ -624,6 +624,12 @@ pub fn delete_recurring_rule(conn: &Connection, id: &str) -> Result<(), String> 
     Ok(())
 }
 
+pub fn delete_bill_occurrence(conn: &Connection, id: &str) -> Result<(), String> {
+    conn.execute("DELETE FROM finance_bill_occurrences WHERE id = ?1", params![id])
+        .map_err(|e| format!("Failed to delete bill occurrence: {e}"))?;
+    Ok(())
+}
+
 // ============================================================================
 // SCHEDULE GENERATOR (IDEMPOTENT — NEVER AUTO-PAYS OR DEDUCTS)
 // ============================================================================
@@ -633,7 +639,13 @@ pub fn generate_upcoming_occurrences(
     today: NaiveDate,
     horizon_days: i64,
 ) -> Result<usize, String> {
-    let horizon = today + Duration::days(horizon_days.max(1));
+    // When horizon_days <= 0, cap strictly at the end of the current calendar month (1 row per monthly bill!)
+    let horizon = if horizon_days <= 0 {
+        let end_day = last_day_of_month(today.year(), today.month());
+        NaiveDate::from_ymd_opt(today.year(), today.month(), end_day).unwrap_or(today)
+    } else {
+        today + Duration::days(horizon_days)
+    };
     let rules = list_recurring_rules(conn)?;
     let now = Utc::now().to_rfc3339();
     let mut created = 0usize;
@@ -910,15 +922,19 @@ pub fn get_bills_dashboard(conn: &Connection) -> Result<BillsDashboard, String> 
     let today_str = today.format("%Y-%m-%d").to_string();
     let month_prefix = now_local.format("%Y-%m").to_string();
 
-    // Clean up far-future unpaid auto-generated bills beyond 35 days (prevents 3x clutter)
-    let max_due_str = (today + Duration::days(35)).format("%Y-%m-%d").to_string();
+    // Clean up future unpaid auto-generated bills beyond the current month (1 row per bill!)
+    let end_day = last_day_of_month(today.year(), today.month());
+    let month_end_str = NaiveDate::from_ymd_opt(today.year(), today.month(), end_day)
+        .unwrap_or(today)
+        .format("%Y-%m-%d")
+        .to_string();
     let _ = conn.execute(
         "DELETE FROM finance_bill_occurrences WHERE status = 'unpaid' AND rule_id IS NOT NULL AND due_date > ?1",
-        params![max_due_str],
+        params![month_end_str],
     );
 
-    // Ensure next upcoming occurrence exists (idempotent, never deducts balance)
-    let _ = generate_upcoming_occurrences(conn, today, 35);
+    // Ensure current month's occurrence exists (idempotent, never deducts balance)
+    let _ = generate_upcoming_occurrences(conn, today, 0);
 
     let rules = list_recurring_rules(conn)?;
     let mut stmt = conn

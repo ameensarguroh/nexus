@@ -159,6 +159,7 @@ pub fn run() {
             commands::create_recurring_rule,
             commands::update_recurring_rule,
             commands::delete_recurring_rule,
+            commands::delete_bill_occurrence,
             commands::mark_bill_paid,
             commands::undo_bill_payment,
             commands::refresh_fx_rate,

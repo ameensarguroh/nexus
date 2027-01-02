@@ -2440,6 +2440,15 @@ pub fn delete_recurring_rule(
 }
 
 #[tauri::command]
+pub fn delete_bill_occurrence(
+    db_state: State<'_, DbState>,
+    id: String,
+) -> Result<(), String> {
+    let conn = db_state.0.lock().map_err(|e| e.to_string())?;
+    crate::finance_bills::delete_bill_occurrence(&conn, &id)
+}
+
+#[tauri::command]
 pub fn mark_bill_paid(
     db_state: State<'_, DbState>,
     input: crate::finance_bills::MarkBillPaidInput,
